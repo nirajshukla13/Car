@@ -58,16 +58,20 @@ export const VehicleCard = ({ vehicle, isWishlisted = false, onWishlistChange })
         >
           <Heart className={`h-5 w-5 ${wishlisted ? 'fill-red-500 text-red-500' : 'text-gray-600'}`} />
         </button>
-        {vehicle.featured && (
-          <Badge className="absolute top-3 left-3 bg-gradient-to-r from-yellow-400 to-orange-500 border-0" data-testid="featured-badge">
-            Featured
-          </Badge>
-        )}
-        {vehicle.condition === 'new' && (
-          <Badge className="absolute top-3 left-3 bg-gradient-to-r from-green-400 to-emerald-500 border-0" data-testid="new-badge">
-            New
-          </Badge>
-        )}
+        
+        {/* Badges container */}
+        <div className="absolute top-3 left-3 flex flex-col gap-2">
+          {vehicle.featured && (
+            <Badge className="bg-gradient-to-r from-yellow-400 to-orange-500 border-0 shadow-lg" data-testid="featured-badge">
+              Featured
+            </Badge>
+          )}
+          {vehicle.condition === 'new' && (
+            <Badge className="bg-gradient-to-r from-green-400 to-emerald-500 border-0 shadow-lg" data-testid="new-badge">
+              New
+            </Badge>
+          )}
+        </div>
       </div>
       
       <CardContent className="p-5">

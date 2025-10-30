@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API_BASE = `${BACKEND_URL}/api`;
+const API_BASE = `${BACKEND_URL}/api/v1`;
 
 const api = axios.create({
   baseURL: API_BASE,
@@ -60,6 +60,19 @@ export const transactionAPI = {
 export const sellerAPI = {
   getVehicles: (userId) => api.get(`/seller/vehicles?user_id=${userId}`),
   getStats: (userId) => api.get(`/seller/stats?user_id=${userId}`)
+};
+
+export const uploadAPI = {
+  uploadVehicleImage: async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    
+    return api.post('/upload/vehicle-image', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data'
+      }
+    });
+  }
 };
 
 export default api;

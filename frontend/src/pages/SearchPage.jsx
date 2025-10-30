@@ -16,6 +16,7 @@ export const SearchPage = () => {
   const [hasMore, setHasMore] = useState(true);
   
   const [filters, setFilters] = useState({
+    q: searchParams.get('q') || undefined,  // General search query
     vehicle_type: searchParams.get('vehicle_type') || undefined,
     condition: searchParams.get('condition') || undefined,
     make: searchParams.get('make') || undefined,
@@ -31,6 +32,27 @@ export const SearchPage = () => {
     sort_by: searchParams.get('sort_by') || 'created_at',
     sort_order: searchParams.get('sort_order') || 'desc'
   });
+
+  // Sync filters with URL params when URL changes
+  useEffect(() => {
+    setFilters({
+      q: searchParams.get('q') || undefined,
+      vehicle_type: searchParams.get('vehicle_type') || undefined,
+      condition: searchParams.get('condition') || undefined,
+      make: searchParams.get('make') || undefined,
+      model: searchParams.get('model') || undefined,
+      city: searchParams.get('city') || undefined,
+      min_price: searchParams.get('min_price') ? parseFloat(searchParams.get('min_price')) : undefined,
+      max_price: searchParams.get('max_price') ? parseFloat(searchParams.get('max_price')) : undefined,
+      fuel_type: searchParams.get('fuel_type') || undefined,
+      transmission: searchParams.get('transmission') || undefined,
+      seller_type: searchParams.get('seller_type') || undefined,
+      min_year: searchParams.get('min_year') ? parseInt(searchParams.get('min_year')) : undefined,
+      max_year: searchParams.get('max_year') ? parseInt(searchParams.get('max_year')) : undefined,
+      sort_by: searchParams.get('sort_by') || 'created_at',
+      sort_order: searchParams.get('sort_order') || 'desc'
+    });
+  }, [searchParams]);
 
   useEffect(() => {
     loadVehicles();

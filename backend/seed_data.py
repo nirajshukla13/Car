@@ -338,7 +338,8 @@ SAMPLE_VEHICLES = [
         "mileage": "35 km/l",
         "color": "Burnt Red",
         "images": [
-            "https://images.unsplash.com/photo-1547549082-6bc09f2974be?w=800&h=600&fit=crop"
+            "https://images.unsplash.com/photo-1558981403-c5f9899a28bc?w=800&h=600&fit=crop",
+            "https://images.unsplash.com/photo-1449426468159-d96dbf08f19f?w=800&h=600&fit=crop"
         ],
         "accident_history": "Minor scratch, repaired",
         "service_records": "Maintained properly",

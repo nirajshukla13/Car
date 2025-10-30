@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 
 export const SellerDashboard = () => {
   const navigate = useNavigate();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, loading: authLoading } = useAuth();
   
   const [stats, setStats] = useState({ total_listings: 0, total_views: 0, total_bookings: 0 });
   const [vehicles, setVehicles] = useState([]);
@@ -46,13 +46,16 @@ export const SellerDashboard = () => {
   });
 
   useEffect(() => {
+    // Wait for auth to finish loading
+    if (authLoading) return;
+    
     if (!isAuthenticated || (user?.role !== 'seller' && user?.role !== 'dealer')) {
       toast.error('Access denied. Seller/Dealer account required.');
       navigate('/');
       return;
     }
     loadDashboardData();
-  }, [isAuthenticated, user]);
+  }, [isAuthenticated, authLoading, user]);
 
   const loadDashboardData = async () => {
     try {
@@ -132,7 +135,7 @@ export const SellerDashboard = () => {
     }
   };
 
-  if (loading) {
+  if (authLoading || loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-blue-600" />

@@ -1,5 +1,6 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Query, Body
+from fastapi import FastAPI, APIRouter, HTTPException, Query, Body, UploadFile, File
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -13,9 +14,25 @@ from datetime import datetime, timezone
 import bcrypt
 import jwt
 from enum import Enum
+import shutil
+import mimetypes
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
+
+# Create logs directory if it doesn't exist
+(ROOT_DIR / 'logs').mkdir(exist_ok=True)
+
+# Setup logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler(ROOT_DIR / 'logs' / 'app.log'),
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger(__name__)
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
@@ -27,8 +44,14 @@ JWT_SECRET = os.environ.get('JWT_SECRET', 'your-secret-key-change-in-production'
 JWT_ALGORITHM = 'HS256'
 
 # Create the main app
-app = FastAPI(title="RideBazaar India API")
-api_router = APIRouter(prefix="/api")
+app = FastAPI(
+    title="RideBazaar India API",
+    description="A comprehensive API for buying and selling cars and bikes in India. Supports vehicle listings, bookings, wishlist, compare, and seller dashboard.",
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc"
+)
+api_router = APIRouter(prefix="/api/v1", tags=["API v1"])
 
 # Enums
 class VehicleType(str, Enum):
@@ -245,11 +268,19 @@ def from_db(obj):
     return obj
 
 # Auth Routes
-@api_router.post("/auth/register")
+@api_router.post(
+    "/auth/register",
+    tags=["Authentication"],
+    summary="Register a new user",
+    description="Create a new user account with email, password, and profile information. Returns user object and JWT token.",
+    response_description="User object and authentication token"
+)
 async def register(user_data: UserCreate):
+    logger.info(f"Registration attempt for email: {user_data.email}")
     # Check if user exists
     existing = await db.users.find_one({"email": user_data.email}, {"_id": 0})
     if existing:
+        logger.warning(f"Registration failed: Email already exists - {user_data.email}")
         raise HTTPException(status_code=400, detail="Email already registered")
     
     # Create user
@@ -262,48 +293,78 @@ async def register(user_data: UserCreate):
     doc = to_serializable(doc)
     
     await db.users.insert_one(doc)
+    logger.info(f"User registered successfully: {user_obj.email}")
     
     token = create_token(user_obj.id, user_obj.email)
     return {"user": user_obj, "token": token}
 
-@api_router.post("/auth/login")
+@api_router.post(
+    "/auth/login",
+    tags=["Authentication"],
+    summary="Login user",
+    description="Authenticate user with email and password. Returns user object and JWT token on success.",
+    response_description="User object and authentication token"
+)
 async def login(credentials: UserLogin):
+    logger.info(f"Login attempt for email: {credentials.email}")
     user_doc = await db.users.find_one({"email": credentials.email}, {"_id": 0})
     if not user_doc:
+        logger.warning(f"Login failed: User not found - {credentials.email}")
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
     if not verify_password(credentials.password, user_doc['password_hash']):
+        logger.warning(f"Login failed: Invalid password - {credentials.email}")
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
     user_doc = from_db(user_doc)
     user_doc.pop('password_hash', None)
     user = User(**user_doc)
     
+    logger.info(f"User logged in successfully: {user.email}")
     token = create_token(user.id, user.email)
     return {"user": user, "token": token}
 
 # Vehicle Routes
-@api_router.get("/vehicles", response_model=List[Vehicle])
+@api_router.get(
+    "/vehicles",
+    response_model=List[Vehicle],
+    tags=["Vehicles"],
+    summary="Search and filter vehicles",
+    description="Get a list of vehicles with optional filters. Supports text search (q parameter) across make, model, title, and city. Also supports filtering by type, condition, price range, location, etc.",
+    response_description="List of vehicles matching the filters"
+)
 async def get_vehicles(
-    vehicle_type: Optional[VehicleType] = None,
-    condition: Optional[VehicleCondition] = None,
-    make: Optional[str] = None,
-    model: Optional[str] = None,
-    min_price: Optional[float] = None,
-    max_price: Optional[float] = None,
-    fuel_type: Optional[FuelType] = None,
-    transmission: Optional[TransmissionType] = None,
-    city: Optional[str] = None,
-    state: Optional[str] = None,
-    seller_type: Optional[str] = None,
-    min_year: Optional[int] = None,
-    max_year: Optional[int] = None,
-    sort_by: Optional[str] = "created_at",
-    sort_order: Optional[str] = "desc",
-    limit: int = Query(50, le=100),
-    skip: int = 0
+    q: Optional[str] = Query(None, description="General search query - searches across make, model, title, and city"),  # General search query
+    vehicle_type: Optional[VehicleType] = Query(None, description="Filter by vehicle type (car or bike)"),
+    condition: Optional[VehicleCondition] = Query(None, description="Filter by condition (new or used)"),
+    make: Optional[str] = Query(None, description="Filter by vehicle make/brand"),
+    model: Optional[str] = Query(None, description="Filter by vehicle model"),
+    min_price: Optional[float] = Query(None, description="Minimum price in INR"),
+    max_price: Optional[float] = Query(None, description="Maximum price in INR"),
+    fuel_type: Optional[FuelType] = Query(None, description="Filter by fuel type"),
+    transmission: Optional[TransmissionType] = Query(None, description="Filter by transmission type"),
+    city: Optional[str] = Query(None, description="Filter by city"),
+    state: Optional[str] = Query(None, description="Filter by state"),
+    seller_type: Optional[str] = Query(None, description="Filter by seller type (individual/dealer)"),
+    min_year: Optional[int] = Query(None, description="Minimum manufacturing year"),
+    max_year: Optional[int] = Query(None, description="Maximum manufacturing year"),
+    sort_by: Optional[str] = Query("created_at", description="Field to sort by"),
+    sort_order: Optional[str] = Query("desc", description="Sort order (asc or desc)"),
+    limit: int = Query(50, le=100, description="Maximum number of results to return"),
+    skip: int = Query(0, description="Number of results to skip (for pagination)")
 ):
+    logger.info(f"Vehicle search request: q={q}, vehicle_type={vehicle_type}, filters_count={sum([bool(x) for x in [condition, make, model, min_price, max_price, fuel_type, transmission, city, state]])}")
     query = {}
+    
+    # Handle general search query - search across make, model, title, and city
+    if q:
+        query['$or'] = [
+            {"make": {"$regex": q, "$options": "i"}},
+            {"model": {"$regex": q, "$options": "i"}},
+            {"title": {"$regex": q, "$options": "i"}},
+            {"city": {"$regex": q, "$options": "i"}}
+        ]
+    
     if vehicle_type:
         query['vehicle_type'] = vehicle_type
     if condition:
@@ -536,8 +597,55 @@ async def get_seller_stats(user_id: str = Query(...)):
         "total_bookings": total_bookings
     }
 
+# File Upload Routes
+@api_router.post(
+    "/upload/vehicle-image",
+    tags=["File Upload"],
+    summary="Upload vehicle image",
+    description="Upload an image file for a vehicle. Accepts JPEG, PNG, WebP formats. Max size 5MB. Returns the URL of the uploaded image.",
+    response_description="URL of the uploaded image"
+)
+async def upload_vehicle_image(file: UploadFile = File(...)):
+    logger.info(f"Image upload attempt: {file.filename}, content_type: {file.content_type}")
+    
+    # Validate file type
+    allowed_types = ["image/jpeg", "image/png", "image/webp", "image/jpg"]
+    if file.content_type not in allowed_types:
+        logger.warning(f"Invalid file type: {file.content_type}")
+        raise HTTPException(status_code=400, detail="Invalid file type. Only JPEG, PNG, and WebP allowed.")
+    
+    # Validate file size (5MB max)
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:  # 5MB
+        logger.warning(f"File too large: {len(content)} bytes")
+        raise HTTPException(status_code=400, detail="File size exceeds 5MB limit")
+    
+    # Create uploads directory if it doesn't exist
+    uploads_dir = ROOT_DIR / "uploads" / "vehicles"
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Generate unique filename
+    file_extension = mimetypes.guess_extension(file.content_type) or ".jpg"
+    unique_filename = f"{uuid.uuid4()}{file_extension}"
+    file_path = uploads_dir / unique_filename
+    
+    # Save file
+    with open(file_path, "wb") as f:
+        f.write(content)
+    
+    # Return URL
+    image_url = f"/uploads/vehicles/{unique_filename}"
+    logger.info(f"Image uploaded successfully: {image_url}")
+    
+    return {"url": image_url, "filename": unique_filename}
+
 # Include router
 app.include_router(api_router)
+
+# Mount static files for uploads
+uploads_dir = ROOT_DIR / "uploads"
+uploads_dir.mkdir(exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 
 app.add_middleware(
     CORSMiddleware,
@@ -547,12 +655,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
-
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
+    logger.info("MongoDB connection closed")
